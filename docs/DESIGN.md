@@ -276,8 +276,8 @@ TimeGateTheme(darkTheme = isSystemInDarkTheme()) {
 | `TgSheet` | `(visible, onDismiss, title, modifier, kicker, content)` | 底部弹窗；闸门三问、时长选择都用它；内容可滚动 |
 | `TgRing` | `(modifier, progress, centerText, caption, segments, ringSize)` | 构成环；传 `segments` 画分段，`progress` 是单段简写 |
 | `TgChip` | `(text, selected, onClick, modifier, enabled)` | 意图标签 / 替代动作 / 时长档位 |
-| `TgSwitch` | `(checked, onCheckedChange, modifier, enabled)` | 设置开关；自绘，带 `Role.Switch` 语义 |
-| `TgSlider` | `(value, onValueChange, modifier, valueRange, enabled)` | 玻璃通透度、自定义时长 1–120 |
+| `TgSwitch` | `(checked, onCheckedChange, modifier, enabled, contentDescription = null)` | 设置开关；自绘，带 `Role.Switch` 语义；`contentDescription` 只补读屏文本，默认不改语义树 |
+| `TgSlider` | `(value, onValueChange, modifier, valueRange, enabled, contentDescription = null)` | 玻璃通透度、自定义时长 1–120；同上 |
 | `TgListRow` | `(title, modifier, subtitle, trailing, progress, leadingText, onClick)` | 受管应用行 / 设置行；`progress` 非空才画数据条 |
 | `TgEmptyState` | `(title, modifier, message, action)` | 零数据页；纯中性色，不用 tint |
 
@@ -288,6 +288,8 @@ TimeGateTheme(darkTheme = isSystemInDarkTheme()) {
 - 圆角：`TimeGateTheme.shapes.*`。
 - 动效：`TimeGateTheme.motion.*`，任何位移动画前先判 `allowDisplacement`。
 - 页面层不得新增 `Button` / `Card` / `Switch` 等同类实现；确需新形态，走跨 ownership 变更请求给 S05。
+- 读屏文本：`TgSwitch` / `TgSlider` 的 `contentDescription` 只补语义（默认 `null` 时语义树不变）；
+  与调用方 `Modifier.semantics { contentDescription = … }` **二选一**，不要在同一节点重复挂。
 
 ---
 

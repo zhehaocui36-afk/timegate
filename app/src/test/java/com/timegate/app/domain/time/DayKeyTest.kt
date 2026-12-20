@@ -1,6 +1,7 @@
 package com.timegate.app.domain.time
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -138,5 +139,35 @@ class DayKeyTest {
         val ts = epoch(2026, 11, 10, 12, 0, "Asia/Shanghai")
         assertEquals("2026-11-10", DayKey.of(ts, shanghai))
         assertEquals("2026-11-09", DayKey.of(ts, ZoneId.of("America/New_York")))
+    }
+
+    // ---- today()：注入时刻可测，默认参数走系统时钟 ----
+
+    @Test
+    fun `today 注入时刻与时区`() {
+        val ts = epoch(2026, 11, 10, 5, 0, "Asia/Shanghai")
+        assertEquals("2026-11-10", DayKey.today(shanghai, ts))
+    }
+
+    @Test
+    fun `today 凌晨三点仍归前一日`() {
+        val ts = epoch(2026, 11, 10, 3, 30, "Asia/Shanghai")
+        assertEquals("2026-11-09", DayKey.today(shanghai, ts))
+    }
+
+    @Test
+    fun `today 默认参数返回合法的年月日`() {
+        assertTrue(DayKey.today().matches(Regex("\\d{4}-\\d{2}-\\d{2}")))
+    }
+
+    @Test
+    fun `of 不传时区时等于系统默认时区`() {
+        val ts = epoch(2026, 11, 10, 12, 0, "Asia/Shanghai")
+        assertEquals(DayKey.of(ts, ZoneId.systemDefault()), DayKey.of(ts))
+    }
+
+    @Test
+    fun `换日时刻常量为本地四点`() {
+        assertEquals(4, DayKey.RESET_HOUR)
     }
 }

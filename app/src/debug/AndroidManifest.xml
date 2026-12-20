@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  S12 · 仪器测试宿主（仅 debug 变体，不进 release 包）。
+
+  Compose 的 createComposeRule() 需要一个空壳 ComponentActivity 承载 setContent；
+  该 Activity 由 androidx.compose.ui:ui-test-manifest 提供，但只有在**被测应用包**里声明
+  （debug 变体）时，ActivityScenario 才能在 com.timegate.app 进程内启动它；
+  声明在 test 包会报「resolved to different process」。
+
+  - exported=false：只由同进程的 ActivityScenario 启动，不对外暴露；
+    （ui-test-manifest 默认 exported=true，这里用 tools:replace 覆盖为 false）
+  - 只作用于 debug 构建，release 合并 Manifest 不含此条目（见 docs/SECURITY-AUDIT.md §2）。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application>
+        <activity
+            android:name="androidx.activity.ComponentActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar"
+            tools:replace="android:exported" />
+    </application>
+
+</manifest>

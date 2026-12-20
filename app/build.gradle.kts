@@ -1,7 +1,10 @@
+import org.gradle.testing.jacoco.tasks.JacocoReport
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
+    jacoco
 }
 
 android {
@@ -14,6 +17,7 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
@@ -65,4 +69,33 @@ dependencies {
     ksp(libs.androidx.room.compiler)
 
     testImplementation(libs.junit)
+
+    // AndroidX Test（S12 仪器测试；Compose 测试由 BOM 管版本）
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.core.ktx)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.espresso.core)
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
+}
+
+// 核心逻辑覆盖率报告（S12 CR-8，G2 门禁用）
+tasks.register<JacocoReport>("jacocoCoreReport") {
+    dependsOn("testDebugUnitTest")
+    executionData.setFrom(fileTree(layout.buildDirectory.dir("jacoco")) { include("*.exec") })
+    sourceDirectories.setFrom(files("src/main/java"))
+    classDirectories.setFrom(
+        fileTree(layout.buildDirectory) {
+            include("intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes/**")  // AGP 9 内置 Kotlin
+            include("tmp/kotlin-classes/debug/**")                                          // AGP 8 兼容
+            exclude("**/R.class", "**/R\$*.class", "**/BuildConfig.*")
+        },
+    )
+    reports {
+        xml.required = true
+        xml.outputLocation = layout.buildDirectory.file("reports/jacoco/core/jacoco.xml")
+        html.required = true
+        html.outputLocation = layout.buildDirectory.dir("reports/jacoco/core")
+    }
 }

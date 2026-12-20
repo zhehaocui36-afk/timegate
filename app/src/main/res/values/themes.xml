@@ -2,5 +2,15 @@
 <resources>
     <!-- S04 主题占位：框架自带 Material 主题，无 AppCompat 依赖。
          正式的设计系统（Color/Type/Shape/深色模式）由 S05 在 ui/theme 落地。 -->
-    <style name="Theme.TimeGate" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.TimeGate" parent="android:Theme.Material.Light.NoActionBar">
+        <!-- S10 变更请求 2：透明窗口背景，消除深色冷启动白闪 -->
+        <item name="android:windowBackground">@android:color/transparent</item>
+    </style>
+
+    <!-- S09：透明窗口主题——闸门三问盖在受管应用之上（R-46 / ADR-0007） -->
+    <style name="Theme.TimeGate.Gate" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowContentOverlay">@null</item>
+    </style>
 </resources>

@@ -21,6 +21,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.timegate.app.ui.theme.TimeGateTheme
@@ -32,6 +34,11 @@ import com.timegate.app.ui.theme.TimeGateTheme
  * 外层 `sizeIn(minHeight = 48.dp)` 保证触控目标 ≥ 48dp。
  * 减弱动效：`moveSpec` 退化为 `snap()`，拇指瞬时到位，**没有中间位移动画**；
  * 开关仍必须落到开/关位置以表达状态，这与 demo「prefers-reduced-motion 下不位移」等价。
+ *
+ * [contentDescription] 是纯语义补充（T-09 / CR-6）：默认 null 时**不挂任何 semantics modifier**，
+ * 语义树与既有调用完全一致；传入文案时只在同一可点击节点上追加 ContentDescription，
+ * 不改节点合并行为，也不清掉 Text 或 ToggleableState。
+ * 用法：TgSwitch(checked = on, onCheckedChange = { ... }, contentDescription = "震动反馈")。
  */
 @Composable
 fun TgSwitch(
@@ -39,6 +46,7 @@ fun TgSwitch(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    contentDescription: String? = null,
 ) {
     val colors = TimeGateTheme.colors
     val motion = TimeGateTheme.motion
@@ -48,10 +56,20 @@ fun TgSwitch(
         label = "TgSwitchThumb",
     )
 
+    // 条件挂载整个 modifier：null 时一个 SemanticsModifier 都不加，
+    // 保证不传参时语义树节点数不变（S12 AccessibilitySemanticsTest 的计数断言依赖这一点）。
+    val descriptionLabel = contentDescription
+    val descriptionModifier = if (descriptionLabel != null) {
+        Modifier.semantics { this.contentDescription = descriptionLabel }
+    } else {
+        Modifier
+    }
+
     Box(
         modifier = modifier
             .sizeIn(minWidth = 51.dp, minHeight = 48.dp)
             .alpha(if (enabled) 1f else colors.disabledAlpha)
+            .then(descriptionModifier)
             .toggleable(
                 value = checked,
                 interactionSource = null,

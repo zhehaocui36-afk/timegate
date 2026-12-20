@@ -1,0 +1,171 @@
+name: Release
+
+# 触发：推送 v* tag。
+# 门禁：仓库变量 TIMEGATE_RELEASE_ENABLED 必须为 'true'，否则整个 job 跳过（不产生红叉）。
+#   —— v0.1.0 是用本地已签名 APK 手工发布的，当时 Secrets 尚未录入；
+#      录入 §Secrets 的 4 个密钥并把该变量设为 true 之后，后续版本即可全自动签名发布。
+#   详见 docs/RELEASE.md §三 / §四。
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build · Sign · Verify · Publish
+    runs-on: ubuntu-latest
+    if: ${{ vars.TIMEGATE_RELEASE_ENABLED == 'true' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build unsigned release APK
+        run: ./gradlew assembleRelease --no-daemon
+
+      # tag 与 versionName 必须一致，避免「tag 叫 v0.2.0、包还是 0.1.0」
+      - name: Verify tag matches versionName
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          GRADLE_VERSION=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts)
+          echo "tag=$TAG_VERSION versionName=$GRADLE_VERSION"
+          if [ "$TAG_VERSION" != "$GRADLE_VERSION" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} 与 versionName ${GRADLE_VERSION} 不一致"
+            exit 1
+          fi
+
+      - name: Decode signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.TIMEGATE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::secret TIMEGATE_KEYSTORE_BASE64 未配置（见 docs/RELEASE.md §三）"
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/timegate-release.jks"
+          chmod 600 "$RUNNER_TEMP/timegate-release.jks"
+
+      - name: Zipalign and sign
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.TIMEGATE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.TIMEGATE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.TIMEGATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          BT=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -n1)
+          echo "Using build-tools: $BT"
+          UNSIGNED="app/build/outputs/apk/release/app-release-unsigned.apk"
+          ALIGNED="$RUNNER_TEMP/app-release-aligned.apk"
+          SIGNED="$RUNNER_TEMP/timegate-${GITHUB_REF_NAME}-signed.apk"
+          "$BT/zipalign" -p -f 4 "$UNSIGNED" "$ALIGNED"
+          "$BT/apksigner" sign \
+            --ks "$RUNNER_TEMP/timegate-release.jks" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass "pass:$KEYSTORE_PASSWORD" \
+            --key-pass "pass:$KEY_PASSWORD" \
+            --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+            --out "$SIGNED" "$ALIGNED"
+          "$BT/apksigner" verify --print-certs "$SIGNED"
+          echo "SIGNED_APK=$SIGNED" >> "$GITHUB_ENV"
+
+      # T-17（P0）：必须查【签名后】的包，且权限清单要与未签名包逐字一致。
+      - name: Verify signed APK has no INTERNET permission (T-17)
+        run: |
+          set -euo pipefail
+          AAPT2=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name aapt2 | sort -V | tail -n1)
+          UNSIGNED="app/build/outputs/apk/release/app-release-unsigned.apk"
+          BEFORE=$("$AAPT2" dump permissions "$UNSIGNED")
+          AFTER=$("$AAPT2" dump permissions "$SIGNED_APK")
+          echo "--- signed APK permissions ---"
+          echo "$AFTER"
+          if echo "$AFTER" | grep -q "android.permission.INTERNET"; then
+            echo "::error::签名包声明了 android.permission.INTERNET —— 违反零联网约束（R-02 / R-110）"
+            exit 1
+          fi
+          if [ "$BEFORE" != "$AFTER" ]; then
+            echo "::error::签名后权限清单与未签名包不一致"
+            diff <(echo "$BEFORE") <(echo "$AFTER") || true
+            exit 1
+          fi
+          echo "OK: 签名包无 INTERNET，权限清单与未签名包完全一致。"
+
+      # release 包不得可调试（S12 §五 坑 8 的检查口径）
+      - name: Verify release APK is not debuggable
+        run: |
+          set -euo pipefail
+          AAPT2=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name aapt2 | sort -V | tail -n1)
+          if "$AAPT2" dump badging "$SIGNED_APK" | grep -q "application-debuggable"; then
+            echo "::error::release 包带 application-debuggable"
+            exit 1
+          fi
+          echo "OK: release 包不可调试。"
+
+      - name: Generate checksums
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          sha256sum "timegate-${GITHUB_REF_NAME}-signed.apk" > "timegate-${GITHUB_REF_NAME}-signed.apk.sha256"
+          cat "timegate-${GITHUB_REF_NAME}-signed.apk.sha256"
+
+      # 口径守则：必须含 ColorOS 重启提示；不得出现「已通过 TalkBack 完整验证」
+      # 「已上架应用商店」「承诺不上传」。联网只写「合并 Manifest 无 INTERNET 权限」。
+      - name: Write release notes
+        run: |
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## TimeGate「闸」${GITHUB_REF_NAME}
+
+          首个 Android 原生版本。单模块 Kotlin + Jetpack Compose，`minSdk 26` / `targetSdk 37`。
+
+          ### 安装
+
+          下载下方 `timegate-*-signed.apk` 直接安装（已用发布密钥签名）。首次打开走引导：教程 3 屏 → 权限页 → 选应用页。
+
+          ### ⚠️ 必读：ColorOS 17 重启后要手动开一次闸
+
+          **在 ColorOS 17 上，重启手机后需手动打开一次「闸」才能恢复监控与常驻通知（受系统开机压力控制限制，非 bug）。**
+
+          ### 权限与联网
+
+          - 合并 Manifest **无 `INTERNET` 权限**（9 条权限清单见 `docs/SECURITY-AUDIT.md` §1）。
+          - 装完需手动授予 5 项必需权限，步骤见 `docs/DEVICE-COMPAT.md`。
+
+          ### 已知限制
+
+          - TalkBack 实机朗读**尚未完成人工复核**（只做了语义树完备性审计）。
+          - 无障碍服务关闭时，闸门靠 2 秒轮询，可能输给刚恢复的热应用。
+          - 强停应用会停用无障碍服务，需重新开启。
+
+          完整变更见 `CHANGELOG.md`；校验值见同目录 `.sha256` 文件。
+          NOTES
+          # heredoc 用了引号（'NOTES'）避免 shell 提前展开，故此处补一次替换
+          sed -i "s/\${GITHUB_REF_NAME}/${GITHUB_REF_NAME}/g" "$RUNNER_TEMP/notes.md"
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "$GITHUB_REF_NAME" \
+            "$SIGNED_APK" \
+            "$RUNNER_TEMP/timegate-${GITHUB_REF_NAME}-signed.apk.sha256" \
+            --title "TimeGate ${GITHUB_REF_NAME}" \
+            --notes-file "$RUNNER_TEMP/notes.md"
+
+      - name: Upload signed APK as workflow artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: timegate-${{ github.ref_name }}-signed-apk
+          path: ${{ env.SIGNED_APK }}
+          if-no-files-found: ignore

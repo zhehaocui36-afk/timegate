@@ -1,13 +1,44 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!--
       关键约束（SOP §4 S04 / PROJECT.md，一条都不能破）：
       1. 不声明 INTERNET（零联网能力）。
       2. 只有一个 launcher Activity（MainActivity，exported=true）。
       3. allowBackup=false。
-      4. 无障碍服务、前台服务、额外权限属 S07/S08/S09，现在一律不建。
+      4. 权限声明：S07 权限矩阵（5 必需 + 2 可选，共 8 条 uses-permission，见 docs/PERMISSIONS.md）。
+         无障碍服务/前台服务的【组件注册】仍属 S08/S09，本文件只声明权限、不注册组件。
     -->
+
+    <!-- S07 权限矩阵（5 必需 + 2 可选；FOREGROUND_SERVICE 拆成两条声明） -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission
+        android:name="android.permission.BIND_ACCESSIBILITY_SERVICE"
+        tools:ignore="ProtectedPermissions" />
+    <!-- S09：预警震动（R-51），普通权限、无弹窗 -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!-- 枚举可管理应用（R-23），缺它选应用页列表为空 -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- S08 变更请求：枚举系统桌面（R-34 桌面过滤） -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+    </queries>
 
     <application
         android:name=".TimeGateApp"
@@ -27,6 +58,65 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- S08 变更请求（临时落地，待 S04 复核）：前台检测服务 -->
+        <service
+            android:name=".service.detection.DetectionService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="前台应用检测，识别受管应用以触发闸门" />
+        </service>
+
+        <!-- S08 变更请求（临时落地，待 S04 复核）：无障碍服务（只读包名） -->
+        <service
+            android:name=".service.detection.TimeGateAccessibilityService"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="false"
+            android:label="@string/timegate_accessibility_label">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+
+        <!-- S09：闸门三问透明 Activity（R-46 / ADR-0007） -->
+        <activity
+            android:name=".ui.gate.GateActivity"
+            android:exported="false"
+            android:theme="@style/Theme.TimeGate.Gate" />
+
+        <!-- S09：时间到全屏页（R-60） -->
+        <activity
+            android:name=".ui.timeout.TimeoutActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.TimeGate" />
+
+        <!-- S09：计时前台服务（R-55/R-56） -->
+        <service
+            android:name=".service.timer.TimerService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="受管应用使用计时，到时全屏提醒" />
+        </service>
+
+        <!-- S11 CR-1：重启后恢复检测服务（R-120 ③ / R-50）。
+             BOOT_COMPLETED 为 protected 系统广播，仅系统可发，exported=true 无越权风险；
+             ColorOS 17 对 exported=false 的系统广播接收器不投递（真机实测），故设 true。 -->
+        <receiver
+            android:name=".service.timer.BootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

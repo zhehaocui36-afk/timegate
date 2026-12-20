@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">闸</string>
+    <string name="timegate_accessibility_label">闸 · 无障碍</string>
+    <string name="timegate_accessibility_description">仅读取当前前台应用的包名用于触发闸门，不读取屏幕文字与内容。</string>
 </resources>

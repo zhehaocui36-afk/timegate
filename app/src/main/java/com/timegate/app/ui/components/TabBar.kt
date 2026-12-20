@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,6 +33,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.timegate.app.ui.theme.TimeGateTheme
 
@@ -39,6 +41,31 @@ import com.timegate.app.ui.theme.TimeGateTheme
 enum class TgTabIcon { Today, Apps, Stats, Me }
 
 data class TgTabItem(val label: String, val icon: TgTabIcon)
+
+/**
+ * 导航胶囊的尺寸**单一来源**（S10 T-05 / T-06）。
+ *
+ * 数值与 demo `--bar-h 64px`（compact 56）、`DESIGN.md` §3.6「TabBar 外边距 16dp 水平 / 10dp 垂直」
+ * 逐项一致；这里只把散落的字面量抽成常量，**不改任何色值 / 圆角 / tint / 视觉 token**（S05 所有权）。
+ *
+ * 为什么页面不再需要引用 [outerHeight]：T-04 之后 `MainShell` 用
+ * `Column { Box(weight(1f)) { 页面 }; TgTabBar() }`，导航是占位兄弟节点，
+ * 内容视口由 `weight(1f)` 自动收口；200% 字号下胶囊因 `heightIn(min = ...)` 变高时，
+ * 视口同步变矮，**不可能与内容相交**（CR-2 根因）。页面只需 [contentBottomPadding]
+ * 这点和胶囊之间的呼吸空间，不再是「补偿导航高度的魔法数」。
+ */
+object TgTabBarMetrics {
+    val barHeight: Dp = 64.dp
+    val compactBarHeight: Dp = 56.dp
+    val horizontalPadding: Dp = 16.dp
+    val verticalPadding: Dp = 10.dp
+
+    /** 胶囊外层高度（不含 `navigationBarsPadding()` 的系统 inset），供需要自行补偿导航的场景引用。 */
+    val outerHeight: Dp = barHeight + verticalPadding + verticalPadding
+
+    /** 页面滚动内容末尾与胶囊之间的呼吸空间；不随胶囊高度变化，也不用于补偿遮挡。 */
+    val contentBottomPadding: Dp = 12.dp
+}
 
 /**
  * 悬浮胶囊导航：demo `.tabbar__capsule`（高 64dp、compact 56dp、50% 圆角、双层玻璃）。
@@ -60,7 +87,7 @@ fun TgTabBar(
     val shapes = TimeGateTheme.shapes
     val type = TimeGateTheme.type
     val motion = TimeGateTheme.motion
-    val barHeight = if (compact) 56.dp else 64.dp
+    val barHeight = if (compact) TgTabBarMetrics.compactBarHeight else TgTabBarMetrics.barHeight
 
     val fraction by animateFloatAsState(
         targetValue = selectedIndex.coerceAtLeast(0).toFloat(),
@@ -68,7 +95,17 @@ fun TgTabBar(
         label = "TgTabIndicator",
     )
 
-    Box(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+    // T-06：胶囊外层避让全面屏手势条；玻璃渐变 / 顶光 / 50% 圆角 / 选中 tint 均保持不变。
+    // T-05：内外边距改引用 TgTabBarMetrics，数值不变。
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(
+                horizontal = TgTabBarMetrics.horizontalPadding,
+                vertical = TgTabBarMetrics.verticalPadding,
+            )
+            .navigationBarsPadding(),
+    ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()

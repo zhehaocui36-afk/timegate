@@ -24,6 +24,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.timegate.app.ui.theme.TimeGateTheme
@@ -35,6 +37,11 @@ import com.timegate.app.ui.theme.TimeGateTheme
  * 与柱图、排行条、漏斗轨、列表进度条同一套 token。
  * 触控目标 ≥ 48dp（外层 heightIn），点击与水平拖动都能改值。
  * 减弱动效下 `fadeSpec = snap()`，进度瞬时到位，无补间位移。
+ *
+ * [contentDescription] 是纯语义补充（T-09 / CR-6）：默认 null 时**不挂任何 semantics modifier**，
+ * 语义树与既有调用完全一致；传入文案时挂在外层可交互 Box 上，与调用方
+ * `modifier` 里的 ProgressBarRangeInfo 合并到同一语义节点，不清掉任何既有属性。
+ * 用法：TgSlider(value = v, onValueChange = { ... }, contentDescription = "玻璃通透度")。
  */
 @Composable
 fun TgSlider(
@@ -43,6 +50,7 @@ fun TgSlider(
     modifier: Modifier = Modifier,
     valueRange: ClosedFloatingPointRange<Float> = 0f..100f,
     enabled: Boolean = true,
+    contentDescription: String? = null,
 ) {
     val colors = TimeGateTheme.colors
     val motion = TimeGateTheme.motion
@@ -80,12 +88,22 @@ fun TgSlider(
         Modifier
     }
 
+    // 条件挂载整个 modifier：null 时一个 SemanticsModifier 都不加，
+    // 保证不传参时语义树节点数不变（S12 AccessibilitySemanticsTest 的计数断言依赖这一点）。
+    val descriptionLabel = contentDescription
+    val descriptionModifier = if (descriptionLabel != null) {
+        Modifier.semantics { this.contentDescription = descriptionLabel }
+    } else {
+        Modifier
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .alpha(if (enabled) 1f else colors.disabledAlpha)
-            .then(gestureModifier),
+            .then(gestureModifier)
+            .then(descriptionModifier),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.fillMaxWidth().height(48.dp)) {
